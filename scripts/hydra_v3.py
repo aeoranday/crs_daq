@@ -53,7 +53,7 @@ def network_larpix_tile(
         channel_id: int = v3_10x16_root_ids[(io_channel - 1) % 4]
         if channel_id in RUN.config["iog_exclude"][io_group][str(tile)]:
             continue
-        network_FSD_v3.network_ext_node_from_tuple(
+        network_FSD_v3.network_ext_node(
             controller, io_group, io_channel, channel_id
         )
         candidate_root: larpix.Key | None = network_FSD_v3.setup_root(
