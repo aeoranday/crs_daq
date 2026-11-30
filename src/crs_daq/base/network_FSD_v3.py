@@ -49,10 +49,7 @@ def get_io_group_io_channel_to_chips_map(
     iog_ioc_to_keys: dict[tuple[int, int], list[larpix.Key]] = {}
     for io_group, io_channels in controller.network.items():
         for io_channel in io_channels:
-            if (
-                tiles is not None
-                and utility.io_channel_to_tile(io_channel) not in tiles
-            ):
+            if tiles is not None and utility.io_channel_to_tile(io_channel) not in tiles:
                 continue
             network_keys: list[larpix.Key] = controller.get_network_keys(
                 io_group, io_channel, root_first_traversal=True
@@ -71,7 +68,9 @@ def get_io_group_io_channel_to_chips_map(
     return iog_ioc_to_keys
 
 
-def network_ext_node(controller: larpix.Controller, io_group: int, io_channel: int, chip_id: int) -> None:
+def network_ext_node(
+    controller: larpix.Controller, io_group: int, io_channel: int, chip_id: int
+) -> None:
     """
     Create an 'ext' node on the controller's network.
 
@@ -114,7 +113,9 @@ def network_ext_node_from_tuple(
     return
 
 
-def configure_chip_id(controller: larpix.Controller, io_group: int, ioc: int, chip_id: int, asic_version: int | str) -> larpix.Key:
+def configure_chip_id(
+    controller: larpix.Controller, io_group: int, ioc: int, chip_id: int, asic_version: int | str
+) -> larpix.Key:
     """
     Parameters
     ----------
@@ -149,7 +150,14 @@ def configure_chip_id(controller: larpix.Controller, io_group: int, ioc: int, ch
 
 
 def configure_root_chip(
-        controller: larpix.Controller, chip_key: larpix.Key, asic_version: int | str, v_cm_lvds_tx: int, tx_diff: int, tx_slice: int, r_term: int, i_rx: int
+    controller: larpix.Controller,
+    chip_key: larpix.Key,
+    asic_version: int | str,
+    v_cm_lvds_tx: int,
+    tx_diff: int,
+    tx_slice: int,
+    r_term: int,
+    i_rx: int,
 ):
     if asic_version != 3:
         return
@@ -199,7 +207,9 @@ def setup_root(
     i_rx: int,
 ) -> larpix.Key | None:
 
-    chip_key: larpix.Key = configure_chip_id(controller, io_group, io_channel, chip_id, asic_version)
+    chip_key: larpix.Key = configure_chip_id(
+        controller, io_group, io_channel, chip_id, asic_version
+    )
     if verbose:
         print("Setting up root: ", chip_key)
     asic.disable_chip_csa_trigger(controller, chip_key)
@@ -211,9 +221,7 @@ def setup_root(
 
     if verbose:
         print("reconcile config")
-        print(
-            chip_key, "downstream enabled:", controller[chip_key].config.enable_piso_downstream
-        )
+        print(chip_key, "downstream enabled:", controller[chip_key].config.enable_piso_downstream)
 
     ok, diff = utility.reconcile_configuration(controller, chip_key, verbose)
     if ok:
@@ -278,9 +286,7 @@ def read(controller: larpix.Controller, key: larpix.Key, param) -> None:
     for msg in message:
         if not isinstance(msg, larpix.packet.packet_v3.Packet_v3):
             continue
-        if msg.packet_type not in [
-            larpix.packet.packet_v3.Packet_v3.CONFIG_READ_PACKET
-        ]:
+        if msg.packet_type not in [larpix.packet.packet_v3.Packet_v3.CONFIG_READ_PACKET]:
             continue
 
 
@@ -306,9 +312,7 @@ def initial_network(
 
     for root in root_keys:
         if firstIteration == False:
-            print(
-                "\n CONFIGURED: ", cnt_configured, "\t UNCONFIGURED: ", cnt_unconfigured
-            )
+            print("\n CONFIGURED: ", cnt_configured, "\t UNCONFIGURED: ", cnt_unconfigured)
 
         pacman.enable_pacman_uart_from_io_channel(io, io_group, root.io_channel)
         ok, diff = utility.reconcile_configuration(controller, root, verbose)
@@ -350,8 +354,7 @@ def initial_network(
                 else:
                     bail = True
                 if exclude is not None and (
-                    daughter_id
-                    in exclude[str(utility.io_channel_to_tile(root.io_channel))]
+                    daughter_id in exclude[str(utility.io_channel_to_tile(root.io_channel))]
                 ):
                     print("bailing due to excluded chip!")
                     bail = True
@@ -373,9 +376,7 @@ def initial_network(
 
                 if exclude_links is not None:
                     skip_link: bool = False
-                    for link in exclude_links[
-                        str(utility.io_channel_to_tile(root.io_channel))
-                    ]:
+                    for link in exclude_links[str(utility.io_channel_to_tile(root.io_channel))]:
                         if link[0] == last_chip_id and link[1] == daughter_id:
                             print("Will skip: ", link)
                             skip_link = True
@@ -410,9 +411,7 @@ def initial_network(
                     uart.disable_parent_piso_us(
                         controller, parent, daughter, verbose, tx_diff, tx_slice
                     )
-                    waitlist = append_upstream_chip_ids(
-                        root.io_channel, daughter.chip_id, waitlist
-                    )
+                    waitlist = append_upstream_chip_ids(root.io_channel, daughter.chip_id, waitlist)
                     cnt_unconfigured = len(waitlist)
                     if verbose:
                         print(
@@ -525,7 +524,9 @@ def find_waitlist(c, io_group, ioc_range):
 
 
 # FIXME AEO: This function is copied in multiple places.
-def find_potential_parents(chip_id: int, network: dict[int, larpix.Key], verbose: bool) -> list[larpix.Key]:
+def find_potential_parents(
+    chip_id: int, network: dict[int, larpix.Key], verbose: bool
+) -> list[larpix.Key]:
     """
     Find the potential parent chip Keys from the network.
 
@@ -582,16 +583,13 @@ def iterate_waitlist(
             for parent in potential_parents:
                 daughter = larpix.key.Key(parent.io_group, parent.io_channel, chip_id)
                 if exclude is not None and (
-                    chip_id
-                    in exclude[str(utility.io_channel_to_tile(parent.io_channel))]
+                    chip_id in exclude[str(utility.io_channel_to_tile(parent.io_channel))]
                 ):
                     continue
 
                 if exclude_links is not None:
                     skip_link: bool = False
-                    for link in exclude_links[
-                        str(utility.io_channel_to_tile(parent.io_channel))
-                    ]:
+                    for link in exclude_links[str(utility.io_channel_to_tile(parent.io_channel))]:
                         if link[0] == chip_id and link[1] == parent.chip_id:
                             print("Will skip: ", link)
                             skip_link = True
@@ -791,9 +789,7 @@ def network_v3(
     verbose=False,
 ) -> larpix.Controller:
     controller: larpix.Controller = larpix.Controller()
-    controller.io = larpix.io.PACMAN_IO(
-        config_filepath=pacman_config, relaxed=True, asic_version=3
-    )
+    controller.io = larpix.io.PACMAN_IO(config_filepath=pacman_config, relaxed=True, asic_version=3)
 
     if controller_config is None:
         raise RuntimeError("No controller config specified!")
