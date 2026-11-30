@@ -279,17 +279,6 @@ def find_daughter_id(parent_piso: int, parent_chip_id: int) -> int:
     return daughter_id
 
 
-def read(controller: larpix.Controller, key: larpix.Key, param) -> None:
-    controller.reads = []
-    controller.read_configuration(key, param, timeout=0.1)
-    message = controller.reads[-1]
-    for msg in message:
-        if not isinstance(msg, larpix.packet.packet_v3.Packet_v3):
-            continue
-        if msg.packet_type not in [larpix.packet.packet_v3.Packet_v3.CONFIG_READ_PACKET]:
-            continue
-
-
 def initial_network(
     controller: larpix.Controller,
     io: larpix.io.PACMAN_IO,
@@ -437,28 +426,6 @@ def initial_network(
                     r_term,
                     i_rx,
                 )
-
-                if daughter_id == 141:
-                    while False:
-                        ok, diff, piso = uart.setup_daughter(
-                            controller,
-                            io,
-                            parent,
-                            daughter,
-                            verbose,
-                            asic_version,
-                            v_cm_lvds_tx,
-                            tx_diff,
-                            tx_slice,
-                            r_term,
-                            i_rx,
-                        )
-
-                        for i in range(256):
-                            read(controller, "1-1-151", i)
-                            read(controller, "1-1-141", i)
-                        time.sleep(1)
-                        # break
 
                 if ok:
                     cnt_configured += 1
