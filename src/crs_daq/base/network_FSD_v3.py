@@ -155,13 +155,13 @@ def configure_root_chip(
         return
 
     registers = []
-    for uart in range(4):
-        setattr(controller[chip_key].config, f"i_rx{uart}", i_rx)
-        registers.append(controller[chip_key].config.register_map[f"i_rx{uart}"])
-        setattr(controller[chip_key].config, f"r_term{uart}", r_term)
-        registers.append(controller[chip_key].config.register_map[f"r_term{uart}"])
-        setattr(controller[chip_key].config, f"v_cm_lvds_tx{uart}", v_cm_lvds_tx)
-        registers.append(controller[chip_key].config.register_map[f"v_cm_lvds_tx{uart}"])
+    for idx in range(4):
+        setattr(controller[chip_key].config, f"i_rx{idx}", i_rx)
+        registers.append(controller[chip_key].config.register_map[f"i_rx{idx}"])
+        setattr(controller[chip_key].config, f"r_term{idx}", r_term)
+        registers.append(controller[chip_key].config.register_map[f"r_term{idx}"])
+        setattr(controller[chip_key].config, f"v_cm_lvds_tx{idx}", v_cm_lvds_tx)
+        registers.append(controller[chip_key].config.register_map[f"v_cm_lvds_tx{idx}"])
     for reg in registers:
         controller.write_configuration(chip_key, reg)
     for reg in registers:
@@ -662,61 +662,42 @@ def iterate_waitlist(
 def configure_asic_network_links(controller) -> larpix.Controller:
     for chip_key in controller.chips:
         piso_us: list[int] = controller[chip_key].config.enable_piso_upstream
-        for uart in range(len(piso_us)):
-            if piso_us[uart] != 1:
+        uart_adjustments: tuple[int, int, int, int] = (1, 10, -1, -10)
+        for idx in range(len(piso_us)):
+            if piso_us[idx] != 1:
                 continue
-            if uart == 3:
-                daughter_chip_id = chip_key.chip_id - 10
-            if uart == 1:
-                daughter_chip_id = chip_key.chip_id + 10
-            if uart == 0:
-                daughter_chip_id = chip_key.chip_id + 1
-            if uart == 2:
-                daughter_chip_id = chip_key.chip_id - 1
+            daughter_chip_id: int = chip_key.chip_id + uart_adjustments[idx]
             controller.add_network_link(
                 chip_key.io_group,
                 chip_key.io_channel,
                 "miso_us",
                 (chip_key.chip_id, daughter_chip_id),
-                uart,
+                idx,
             )
         piso_ds = controller[chip_key].config.enable_piso_downstream
-        for uart in range(len(piso_ds)):
-            if piso_ds[uart] != 1:
+        for idx in range(len(piso_ds)):
+            if piso_ds[idx] != 1:
                 continue
-            if uart == 3:
-                daughter_chip_id = chip_key.chip_id - 10
-            if uart == 1:
-                daughter_chip_id = chip_key.chip_id + 10
-            if uart == 0:
-                daughter_chip_id = chip_key.chip_id + 1
-            if uart == 2:
-                daughter_chip_id = chip_key.chip_id - 1
+            daughter_chip_id = chip_key.chip_id + uart_adjustments[idx]
             controller.add_network_link(
                 chip_key.io_group,
                 chip_key.io_channel,
                 "miso_ds",
                 (chip_key.chip_id, daughter_chip_id),
-                uart,
+                idx,
             )
         posi: list[int] = controller[chip_key].config.enable_posi
-        for uart in range(len(posi)):
-            if posi[uart] != 1:
+        uart_adjustments = (-10, 1, 10, -1)
+        for idx in range(len(posi)):
+            if posi[idx] != 1:
                 continue
-            if uart == 0:
-                mother_chip_id = chip_key.chip_id - 10
-            if uart == 2:
-                mother_chip_id = chip_key.chip_id + 10
-            if uart == 1:
-                mother_chip_id = chip_key.chip_id + 1
-            if uart == 3:
-                mother_chip_id = chip_key.chip_id - 1
+            mother_chip_id: int = chip_key.chip_id + uart_adjustments[idx]
             controller.add_network_link(
                 chip_key.io_group,
                 chip_key.io_channel,
                 "mosi",
                 (chip_key.chip_id, mother_chip_id),
-                uart,
+                idx,
             )
     return controller
 
@@ -858,17 +839,17 @@ def network_v3(
 
         registers = []
         # print('Settin registers for ', chip_key)
-        for uart in range(4):
-            setattr(controller[chip_key].config, f"i_rx{uart}", i_rx)
-            registers.append(controller[chip_key].config.register_map[f"i_rx{uart}"])
-            setattr(controller[chip_key].config, f"r_term{uart}", r_term)
-            registers.append(controller[chip_key].config.register_map[f"r_term{uart}"])
-            setattr(controller[chip_key].config, f"i_tx_diff{uart}", i_tx_diff)
-            registers.append(controller[chip_key].config.register_map[f"i_tx_diff{uart}"])
-            setattr(controller[chip_key].config, f"tx_slices{uart}", tx_slices)
-            registers.append(controller[chip_key].config.register_map[f"tx_slices{uart}"])
-            setattr(controller[chip_key].config, f"v_cm_lvds_tx{uart}", v_cm_lvds_tx)
-            registers.append(controller[chip_key].config.register_map[f"v_cm_lvds_tx{uart}"])
+        for idx in range(4):
+            setattr(controller[chip_key].config, f"i_rx{idx}", i_rx)
+            registers.append(controller[chip_key].config.register_map[f"i_rx{idx}"])
+            setattr(controller[chip_key].config, f"r_term{idx}", r_term)
+            registers.append(controller[chip_key].config.register_map[f"r_term{idx}"])
+            setattr(controller[chip_key].config, f"i_tx_diff{idx}", i_tx_diff)
+            registers.append(controller[chip_key].config.register_map[f"i_tx_diff{idx}"])
+            setattr(controller[chip_key].config, f"tx_slices{idx}", tx_slices)
+            registers.append(controller[chip_key].config.register_map[f"tx_slices{idx}"])
+            setattr(controller[chip_key].config, f"v_cm_lvds_tx{idx}", v_cm_lvds_tx)
+            registers.append(controller[chip_key].config.register_map[f"v_cm_lvds_tx{idx}"])
 
         for reg in registers:
             controller.write_configuration(chip_key, reg, connection_delay=0.005)
