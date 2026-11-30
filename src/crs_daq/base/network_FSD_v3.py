@@ -237,32 +237,12 @@ def setup_root(
 
 
 def append_upstream_chip_ids(io_channel: int, chip_id: int, waitlist: set[int]) -> set[int]:
-    addendum = waitlist
-    if io_channel in list(range(1, 33, 4)):
-        for i in range(chip_id, 51):
-            addendum.add(i)
-            addendum.add(i - 10)
-            addendum.add(i + 10)
-            addendum.add(i + 20)
-    if io_channel in list(range(2, 33, 4)):
-        for i in range(chip_id, 91):
-            addendum.add(i)
-            addendum.add(i - 10)
-            addendum.add(i + 10)
-            addendum.add(i + 20)
-    if io_channel in list(range(3, 33, 4)):
-        for i in range(chip_id, 131):
-            addendum.add(i)
-            addendum.add(i - 10)
-            addendum.add(i + 10)
-            addendum.add(i + 20)
-    if io_channel in list(range(4, 33, 4)):
-        for i in range(chip_id, 171):
-            addendum.add(i)
-            addendum.add(i - 20)
-            addendum.add(i - 10)
-            addendum.add(i + 10)
-    # print(addendum)
+    addendum: set[int] = waitlist
+    adjustments: tuple[int] = (0, -10, 10, -20 if io_channel % 4 == 0 else 20)
+    chip_upper_bounds: tuple[int, ...] = (171, 51, 91, 131)
+    for idx in range(chip_id, chip_upper_bounds[io_channel % 4]):
+        for adjustment in adjustments:
+            addendum.add(idx + adjustment)
     return addendum
 
 
