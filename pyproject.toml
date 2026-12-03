@@ -13,8 +13,12 @@ dependencies = [
 	"matplotlib",
 	"numpy",
 	"pyyaml",
+	"rich",
 	"tqdm",
 ]
+
+[project.scripts]
+crs_daq = "crs_daq.cli:cli"
 
 [tool.setuptools.package-data]
 "crs_daq" = ["py.typed"]

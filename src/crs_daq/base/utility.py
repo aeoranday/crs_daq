@@ -680,3 +680,122 @@ def chip_key_to_asic_id(chip_key: str | larpix.Key) -> str:
     args = str(chip_key).split("-")
     tile: int = io_channel_to_tile(int(args[1]))
     return f"{args[0]}-{tile}-{args[2]}"
+
+
+def get_chips_by_io_group_io_channel(
+    network_config: str,
+    tiles: list[int] | None = None,
+    use_keys: list[larpix.Key] | None = None,
+) -> list[list[larpix.Key]]:
+    """
+    Get a list of chip Keys categorized by the IO group and IO channel numbers.
+
+    Parameters
+    ----------
+    network_config : str
+        The network configuration path to be loaded and parsed for connections.
+    tiles : list[int] | None, default: None
+        When given, used to check that an IO channel number is within the list of tiles.
+    use_keys : list[larpix.Key] | None, default: None
+        When given, used as a list of Keys that are already in use. These keys are then removed
+        from the list of keys to consider.
+
+    Returns
+    -------
+    list[list[larpix.Key]]
+        Each element has chip Keys that belong to the same IO group and IO channel.
+    """
+
+    dc: larpix.Controller = larpix.Controller()
+    dc.load(network_config)
+    all_keys: list[list[larpix.Key]] = []
+    for io_group, io_channels in dc.network.items():
+        for io_channel in io_channels:
+            if tiles is not None:
+                if io_channel_to_tile(io_channel) not in tiles:
+                    continue
+            keys: list[larpix.Key] = dc.get_network_keys(
+                io_group, io_channel, root_first_traversal=True
+            )
+
+            if use_keys is not None:
+                remove: list[larpix.Key] = []
+                for key in keys:
+                    if key not in use_keys:
+                        remove.append(key)
+                for key in remove:
+                    keys.remove(key)
+
+            all_keys.append(keys)
+
+    return all_keys
+
+
+def get_io_group_config_path(
+        io_group: int,
+        asic_config_dir: Path | None,
+        config_subdir: Path | None,
+        asic_config_paths_file: Path | None = None,
+) -> Path:
+    """
+    Get the configuration path for the given IO group.
+
+    Parameters
+    ----------
+    io_group : int
+        The IO group number to be searching with.
+    asic_config_dir : Path | None
+        The ASIC configuration directory or None. Uses `asic_config_paths_file_` defined in
+        `config/RUN_CONFIG.json` if None.
+    config_subdir : Path | None
+        A subdirectory within `asic_config_dir` to search within.
+    asic_config_paths_file : Path | None
+        The ASIC configuration file path.
+
+    Returns
+    -------
+    Path
+        A path to the ASIC configuration directory to use for this IO group.
+    """
+    config: Path
+    if asic_config_dir is None:
+        print("Loading current config...")
+        config = Path(get_from_json(asic_config_paths_file, io_group))
+        return config
+    config = asic_config_dir
+    if config_subdir is not None:
+        config = asic_config_dir / config_subdir
+    update_json(asic_config_paths_file, io_group, str(config))
+    return config
+
+
+def get_io_group_keys(
+    io_group: int,
+    network_config_paths_file: Path
+) -> list[list[larpix.Key]]:
+    """
+    Get the LArPix keys that belong to the given IO group.
+
+    Parameters
+    ----------
+    io_group : int
+        The IO group number to query on.
+    network_config_paths_file : Path
+        The network configuration file path.
+
+    Returns
+    -------
+    list[list[larpix.Key]]
+        The LArPix chip keys that belong to the same IO group number and IO channel number.
+    """
+    network_config_file: dict[str, Any] | Any | None = get_from_json(
+        network_config_paths_file, io_group
+    )
+
+    if not isinstance(network_config_file, str):
+        raise RuntimeError(
+            "Unexpected type for `network_config_file`."
+            f"Got {type(network_config_file)}; expected str."
+        )
+    group_keys: list[list[larpix.Key]] = get_chips_by_io_group_io_channel(network_config_file)
+    return group_keys

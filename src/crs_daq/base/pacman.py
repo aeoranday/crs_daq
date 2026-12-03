@@ -178,78 +178,33 @@ def set_packet_delay(io: larpix.io.PACMAN_IO, io_group: int, delay: int = 0xFF) 
 
 def power_readback(
     io: larpix.io.PACMAN_IO, io_group: int, pacman_version: str, tile: list[int]
-) -> dict[int, list[float]]:
-    readback: dict[int, list[float]] = {}
+) -> dict[int, list[int]]:
+    readback: dict[int, list[int]] = {}
     for i in tile:
-        readback[i] = []
-        if pacman_version == "v1rev5":
-            vdda: int = io.get_reg(0x24030 + (i - 1), io_group=io_group)
-            vddd: int = io.get_reg(0x24040 + (i - 1), io_group=io_group)
-            idda: int = io.get_reg(0x24050 + (i - 1), io_group=io_group)
-            iddd: int = io.get_reg(0x24060 + (i - 1), io_group=io_group)
-            print(
-                "Tile ",
-                i,
-                "  VDDA: ",
-                vdda,
-                " mV  IDDA: ",
-                idda / 4,
-                " mA  ",
-                "VDDD: ",
-                vddd,
-                " mV  IDDD: ",
-                iddd / 4,
-                " mA",
-            )
-            readback[i] = [vdda, idda / 4, vddd, iddd / 4]
-
-        elif pacman_version == "v1rev4":
-            vdda = io.get_reg(0x24030 + (i - 1), io_group=io_group)
-            vddd = io.get_reg(0x24040 + (i - 1), io_group=io_group)
-            idda = io.get_reg(0x24050 + (i - 1), io_group=io_group)
-            iddd = io.get_reg(0x24060 + (i - 1), io_group=io_group)
-            print(
-                "Tile ",
-                i,
-                "  VDDA: ",
-                vdda,
-                " mV  IDDA: ",
-                int(idda * 0.1),
-                " mA  ",
-                "VDDD: ",
-                vddd,
-                " mV  IDDD: ",
-                int(iddd >> 12),
-                " mA",
-            )
-            readback[i] = [vdda, idda * 0.1, vddd, iddd >> 12]
-
-        # FIXME AEO: This is always true. Python does not do string comparisons like this.
-        elif pacman_version == "v1rev3" or "v1revS1":
-            vdda = io.get_reg(0x00024001 + (i - 1) * 32 + 1, io_group=io_group)
-            idda = io.get_reg(0x00024001 + (i - 1) * 32, io_group=io_group)
-            vddd = io.get_reg(0x00024001 + (i - 1) * 32 + 17, io_group=io_group)
-            iddd = io.get_reg(0x00024001 + (i - 1) * 32 + 16, io_group=io_group)
-            print(
-                "Tile ",
-                i,
-                "  VDDA: ",
-                (((vdda >> 16) >> 3) * 4),
-                " mV  IDDA: ",
-                (((idda >> 16) - (idda >> 31) * 65535) * 500 * 0.001),
-                " mV  VDDD: ",
-                (((vddd >> 16) >> 3) * 4),
-                " mV  IDDD: ",
-                (((iddd >> 16) - (iddd >> 31) * 65535) * 500 * 0.001),
-                " mA",
-            )
-            readback[i] = [
-                (((vdda >> 16) >> 3) * 4),
-                (((idda >> 16) - (idda >> 31) * 65535) * 500 * 0.001),
-                (((vddd >> 16) >> 3) * 4),
-                (((iddd >> 16) - (iddd >> 31) * 65535) * 500 * 0.001),
-            ]
-        else:
-            print("WARNING: PACMAN version ", pacman_version, " unknown")
-            return readback
+        match pacman_version:
+            case "v1rev5":
+                vdda: int = io.get_reg(0x24030 + (i - 1), io_group=io_group)
+                vddd: int = io.get_reg(0x24040 + (i - 1), io_group=io_group)
+                idda: int = io.get_reg(0x24050 + (i - 1), io_group=io_group) // 4
+                iddd: int = io.get_reg(0x24060 + (i - 1), io_group=io_group) // 4
+                readback[i] = [vdda, idda, vddd, iddd]
+            case "v1rev4":
+                vdda = io.get_reg(0x24030 + (i - 1), io_group=io_group)
+                vddd = io.get_reg(0x24040 + (i - 1), io_group=io_group)
+                idda = int(io.get_reg(0x24050 + (i - 1), io_group=io_group) * 0.1)
+                iddd = int(io.get_reg(0x24060 + (i - 1), io_group=io_group) >> 12)
+            case "v1rev3" | "v1revS1":
+                vdda = io.get_reg(0x00024001 + (i - 1) * 32 + 1, io_group=io_group)
+                vdda = int(((vdda >> 16) >> 3) * 4)
+                idda = io.get_reg(0x00024001 + (i - 1) * 32, io_group=io_group)
+                idda = int(((idda >> 16) - (idda >> 31) * 65535) * 500 * 0.001)
+                vddd = io.get_reg(0x00024001 + (i - 1) * 32 + 17, io_group=io_group)
+                vddd = int(((vddd >> 16) >> 3) * 4)
+                iddd = io.get_reg(0x00024001 + (i - 1) * 32 + 16, io_group=io_group)
+                iddd = int(((iddd >> 16) - (iddd >> 31) * 65535) * 500 * 0.001)
+            case _:
+                print("WARNING: PACMAN version ", pacman_version, " unknown")
+                return readback
+        print(f"Tile {i}  VDDA: {vdda} mV  IDDA: {idda} mA  VDDD: {vddd} mV  IDDD: {iddd} mA")
+        readback[i] = [vdda, idda, vddd, iddd]
     return readback
