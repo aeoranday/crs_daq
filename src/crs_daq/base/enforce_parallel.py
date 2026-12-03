@@ -11,55 +11,6 @@ logger: logging.Logger = logging.getLogger(__name__)
 tag_to_config_map: dict[str | None, int] = {"MOD1": 0, "MOD2": 1, "MOD3": 2, "MOD4": 3, None: 0}
 
 
-def get_chips_by_io_group_io_channel(
-    network_config: str,
-    tiles: list[int] | None = None,
-    use_keys: list[larpix.Key] | None = None,
-) -> list[list[larpix.Key]]:
-    """
-    Get a list of chip Keys categorized by the IO group and IO channel numbers.
-
-    Parameters
-    ----------
-    network_config : str
-        The network configuration path to be loaded and parsed for connections.
-    tiles : list[int] | None, default: None
-        When given, used to check that an IO channel number is within the list of tiles.
-    use_keys : list[larpix.Key] | None, default: None
-        When given, used as a list of Keys that are already in use. These keys are then removed
-        from the list of keys to consider.
-
-    Returns
-    -------
-    list[list[larpix.Key]]
-        Each element has chip Keys that belong to the same IO group and IO channel.
-    """
-
-    dc: larpix.Controller = larpix.Controller()
-    dc.load(network_config)
-    all_keys: list[list[larpix.Key]] = []
-    for io_group, io_channels in dc.network.items():
-        for io_channel in io_channels:
-            if tiles is not None:
-                if utility.io_channel_to_tile(io_channel) not in tiles:
-                    continue
-            keys: list[larpix.Key] = dc.get_network_keys(
-                io_group, io_channel, root_first_traversal=True
-            )
-
-            if use_keys is not None:
-                remove: list[larpix.Key] = []
-                for key in keys:
-                    if key not in use_keys:
-                        remove.append(key)
-                for key in remove:
-                    keys.remove(key)
-
-            all_keys.append(keys)
-
-    return all_keys
-
-
 def enforce_parallel(
     controller: larpix.Controller,
     network_keys: list[list[larpix.Key]],

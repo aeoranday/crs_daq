@@ -640,7 +640,7 @@ def main(
         with open(asic_config_paths_file_, "r") as ff:
             d = json.load(ff)
             CONFIG = d["configs"][str(io_group)]
-        all_network_keys += enforce_parallel.get_chips_by_io_group_io_channel(
+        all_network_keys += utility.get_chips_by_io_group_io_channel(
             utility.get_from_json(network_config_paths_file_, io_group)
         )
         config_loader.load_config_from_directory(c, CONFIG)

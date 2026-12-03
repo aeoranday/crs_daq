@@ -76,7 +76,7 @@ def network_new_controller_by_io_group(
                 "versions are: 2, 'lightpix-1', '2b', '2d', or 3."
             )
 
-    network_keys = enforce_parallel.get_chips_by_io_group_io_channel(
+    network_keys = utility.get_chips_by_io_group_io_channel(
         controller_config, use_keys=use_keys
     )
     return network_keys, controller

@@ -46,7 +46,7 @@ def main(verbose, asic_config, config_subdir, pacman_config, pid_logged=False):
         network_config_file = utility.get_from_json(
             network_config_paths_file_, io_group
         )
-        all_network_keys += enforce_parallel.get_chips_by_io_group_io_channel(
+        all_network_keys += utility.get_chips_by_io_group_io_channel(
             network_config_file
         )
         config_loader.load_config_from_directory(c, CONFIG)

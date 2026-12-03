@@ -28,7 +28,179 @@ def cli():
     """
 
 
-@cli.command()
+@cli.group()
+def configure():
+    pass
+
+
+@configure.command()
+@click.option("--io-group", "-g", default=1, type=int, help="IO Group to network on.")
+@click.option(
+    "--pacman-config",
+    default=Path("configs/io/pacman.json"),
+    type=click.Path(readable=True, path_type=Path),
+    help="Config path for the PACMAN IO.",
+    show_default=True,
+)
+@click.option("--pacman-tile", default=-1, type=int, help="PACMAN tile to work with.")
+@click.option(
+    "--verbose",
+    default=False,
+    is_flag=True,
+)
+@click.option(
+    "--v-cm-lvds-tx",
+    default=5,
+    type=int,
+    help="Trim DAC for primary reference current.",
+    show_default=True,
+)
+@click.option(
+    "--tx-diff",
+    default=7,
+    type=int,
+    help="Differential per-slice loop current DAC.",
+    show_default=True,
+)
+@click.option(
+    "--tx-slice",
+    default=15,
+    type=int,
+    help="Slices enabled per transmitter DAC.",
+    show_default=True,
+)
+@click.option(
+    "--r-term",
+    default=7,
+    type=int,
+    help="Receiver termination DAC.",
+    show_default=True,
+)
+@click.option(
+    "--i-rx",
+    default=0,
+    type=int,
+    help="Receiver bias current DAC",
+    show_default=True,
+)
+def hydra(
+    io_group: int,
+    pacman_config: Path,
+    pacman_tile: int,
+    verbose: bool,
+    **kwargs,
+):
+    """
+    Create the hydra chip network configuration JSON.
+    """
+    if (asic_version := runenv.config["io_group_asic_version_"][io_group]) != SUPPORTED_ASIC_VERSION:
+        raise RuntimeError(
+            f"Unsupported ASIC version. Got {asic_version}."
+            f"Requires version {SUPPORTED_ASIC_VERSION}."
+        )
+
+    start = time.time()
+
+    controller: larpix.Controller = larpix.Controller()
+    controller.io = larpix.io.PACMAN_IO(
+        config_filepath=pacman_config, relaxed=True, asic_version=SUPPORTED_ASIC_VERSION
+    )
+    controller.io.reset_tiles([pacman_tile], length=4096 * 4, io_group=io_group)  # 2048
+    time.sleep(4096 * 4 * 1e-6)
+
+    if verbose:
+        print(f"Working on {io_group=}")
+
+    tiles: list[int]
+    if pacman_tile == -1:
+        tiles = runenv.config["io_group_pacman_tile_"][io_group]
+    else:
+        tiles = [pacman_tile]
+
+    kwargs.update(runenv.config)
+    for tile in tiles:
+        network_FSD_v3.network_larpix_tile(tile, io_group, controller, verbose, **kwargs)
+    end = time.time()
+    if verbose:
+        print("Time elapsed: ", end - start, " s.")
+
+
+
+@configure.command()
+@click.option("--verbose", "-v", is_flag=True, default=False)
+@click.option(
+    "--config-path",
+    type=click.Path(writable=True, path_type=Path),
+    help="Path to save configuration.",
+)
+@click.option(
+    "--controller-config",
+    default=Path("configs/controller_config.json"),
+    type=click.Path(readable=True, dir_okay=False, path_type=Path),
+    help="Controller config specifying hydra network.",
+)
+@click.option(
+    "--pacman-config",
+    default=Path("configs/io/pacman.json"),
+    type=click.Path(readable=True, dir_okay=False, path_type=Path),
+    help="Config specifying PACMANs.",
+)
+@click.option("--pid-logged", is_flag=True, default=False)
+@click.option("--update-default", is_flag=True, default=False)
+def network(
+    verbose: bool,
+    controller_config: Path,
+    pacman_config: Path,
+    config_path: Path | None,
+    pid_logged: bool,
+    update_default: bool,
+):
+    """
+    Network the LArPix chips from the given controller and PACMAN configurations.
+    """
+    with open(pacman_config, "r", encoding="utf-8") as f:
+        pacman_configs: dict[str, Any] = json.load(f)
+
+    with open(controller_config, "r", encoding="utf-8") as f:
+        controller_configs: dict[str, Any] = json.load(f)
+
+    controller: larpix.Controller = larpix.Controller()
+    controller.io = larpix.io.PACMAN_IO(relaxed=True, config_filepath=pacman_config, asic_version=3)
+
+    # for each io_group, perform networking
+    all_network_keys: list[list[larpix.Key]] = []
+    for io_group, _ in pacman_configs["io_group"]:
+        default_config, new_network_keys = network_FSD_v3.network_by_io_group(
+            io_group, controller_configs[str(io_group)], config_path, update_default, verbose, **runenv.config
+        )
+        all_network_keys += new_network_keys
+        config_loader.load_config_from_directory(controller, default_config)
+        pacman.enable_pacman_uart_from_io_channel(
+            controller.io, io_group, list({chip.io_channel for chip in controller.chips})
+        )
+
+    log.info("starting networking: io_groups=%s", pacman_configs["io_group"])
+    pos: int = 0
+
+    tag = "networking..."
+    if pid_logged:
+        pid: int = os.getpid()
+        tag = utility.get_from_process_log(pid)
+        pos = enforce_parallel.tag_to_config_map[tag]
+
+    ok, diff, _ = enforce_parallel.enforce_iterative(
+        controller, all_network_keys, controller_configs, pbar_desc=tag, pbar_position=pos
+    )
+    if not ok:
+        raise RuntimeError("Unconfigured chips!", diff)
+
+    if pid_logged:
+        print(f"\n{tag} networked successfully")
+
+    log.info("completed networking: io_groups=%s", pacman_configs["io_group"])
+
+
+@configure.command("larpix")
 @click.option(
     "--asic-config-dir",
     type=click.Path(readable=True, file_okay=False, dir_okay=True, path_type=Path),
@@ -74,7 +246,7 @@ def power(**kwargs) -> None:
             io_group, runenv.config["network_config_paths_file_"]
         )
         io_group_config: Path = utility.get_io_group_config_path(
-            io_group, kwargs["asic_config_dir"], kwargs["config_subdir"]
+            io_group, kwargs["asic_config_dir"], kwargs["config_subdir"], runenv.config["asic_config_paths_file_"]
         )
         _ = config_loader.load_config_from_directory(controller, io_group_config)
 

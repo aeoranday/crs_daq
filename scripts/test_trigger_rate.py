@@ -57,7 +57,7 @@ def main(verbose, threshold, runtime, disabled_list):
         print("Using default config")
         CONFIG = db.get("DEFAULT_CONFIG_{}".format(io_group))
 
-        all_network_keys += enforce_parallel.get_chips_by_io_group_io_channel(
+        all_network_keys += utility.get_chips_by_io_group_io_channel(
             db.get("IO_GROUP_{}_NETWORK_CONFIG".format(io_group))
         )
         config_loader.load_config_from_directory(c, CONFIG)

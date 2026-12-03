@@ -60,7 +60,7 @@ def enforce_iterative(
                     config, tiles=tiles, io_group=io_group, pacman_config=pacman_config
                 )
 
-            all_network_keys += enforce_parallel.get_chips_by_io_group_io_channel(
+            all_network_keys += utility.get_chips_by_io_group_io_channel(
                 config, use_keys=all_keys
             )
 
@@ -123,7 +123,7 @@ def main(
         if verbose:
             print("done")
 
-    all_network_keys += enforce_parallel.get_chips_by_io_group_io_channel(config, tiles)
+    all_network_keys += utility.get_chips_by_io_group_io_channel(config, tiles)
 
     _tiles = []
     for _, io_channels in c.network.items():
