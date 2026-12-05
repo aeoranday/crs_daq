@@ -5,20 +5,30 @@ The commands supported range from high level usage to low level modifications.
 """
 
 import json
+import logging
 import os
-import os
+import time
 from datetime import datetime
-
+from typing import Any
 from pathlib import Path
 
 import click
-from rich import print
-from rich.progress import track
 import larpix
 import larpix.io
+from rich import print  # pylint: disable=redefined-builtin
+from rich.logging import RichHandler
 
-from crs_daq.base import config_loader, pacman, utility
+from crs_daq.base import config_loader, enforce_parallel, pacman, utility
 from crs_daq.runenv import runenv
+
+LOG_FORMAT: str = "%(message)s"
+logging.basicConfig(
+    level="NOTSET",
+    format=LOG_FORMAT,
+    datefmt="[%X]",
+    handlers=[RichHandler(rich_tracebacks=True, tracebacks_suppress=[click])],
+)
+log: logging.Logger = logging.getLogger(__name__)
 
 
 @click.group()
@@ -225,7 +235,7 @@ def network(
     default=3,
     help="ASIC version to use.",
 )
-def power(**kwargs) -> None:
+def configure(**kwargs) -> None:
     """
     Configure a LArPix Controller with the given configurations.
     """
@@ -259,14 +269,14 @@ def power(**kwargs) -> None:
 
     pos: int = 0
     tag: str = "configuring..."
-    if pid_logged:
+    if kwargs["pid_logged"]:
         pid: int = os.getpid()
         tag = utility.get_from_process_log(pid)
         if tag is None:
             raise RuntimeError(f"Could not find the PID = {pid} in the log file.")
         pos = enforce_parallel.tag_to_config_map[tag]
 
-    logger.info(
+    log.info(
         "started configuring: io_groups=%s, %s/%s",
         pacman_configs["io_group"],
         kwargs["asic_config_dir"],
@@ -276,25 +286,79 @@ def power(**kwargs) -> None:
     ok, diff, _ = enforce_parallel.enforce_parallel(
         controller,
         all_network_keys,
-        unmask_last=not no_unmask_last,
+        unmask_last=not kwargs["no_unmask_last"],
         pbar_desc=tag,
         pbar_position=pos,
     )
     if not ok:
         raise RuntimeError(diff)
 
-    if pid_logged:
+    if kwargs["pid_logged"]:
         print(f"\n{tag} configured successfully")
-    logger.info("completed configuring: io_groups=%s", pacman_configs["io_group"])
+    log.info("completed configuring: io_groups=%s", pacman_configs["io_group"])
 
 
 @cli.command()
-def configure():
-    pass
+@click.option("--verbose", "-v", is_flag=True, default=False)
+@click.option("--off", is_flag=True, default=False, help="Power off PACMAN to LArPix.")
+@click.option(
+    "--pacman-config",
+    default=Path("configs/io/pacman.json"),
+    type=click.Path(readable=True, dir_okay=False, path_type=Path),
+    help="Config specifying PACMANs.",
+    show_default=True,
+)
+@click.option(
+    "--asic-version",
+    type=click.Choice(["lightpix-1", 2, "2b", "2d", 3]),
+    default=3,
+    help="ASIC version to use.",
+)
+@click.option(
+    "--reset-cycles",
+    type=int,
+    default=4096,
+    help="Number of clock cycles to wait before hard reset.",
+)
+def power(verbose: bool, off: bool, pacman_config: Path, asic_version: int, reset_cycles: int) -> None:
+    """
+    Configure PACMANs using the given configuration.
+    """
+    pacman_configs: dict[str, Any] = {}
+    with open(pacman_config, "r", encoding="utf-8") as f:
+        pacman_configs = json.load(f)
+
+    controller: larpix.Controller = larpix.Controller()
+    controller.io = larpix.io.PACMAN_IO(
+        relaxed=True, config_filepath=pacman_config, asic_version=asic_version
+    )
+
+    # for each io_group, perform networking
+    log.info("starting power up")
+
+    runenv.config["reset_cycles"] = reset_cycles
+
+    for io_group_ip_pair in pacman_configs["io_group"]:
+        io_group: int = io_group_ip_pair[0]
+        print(f"Powering {'off' if off else ''} IO Group {io_group}")
+
+        if off:
+            controller.io.set_reg(0x00000010, 0, io_group=io_group)
+            controller.io.set_reg(0x00000014, 0, io_group=io_group)
+            utility.update_json(runenv.config["asic_config_paths_file_"], io_group, None)
+            utility.update_json(runenv.config["network_config_paths_file_"], io_group, None)
+            continue
+
+        pacman.configure_io_group(controller, io_group, verbose, **runenv.config)
+
+    log.info(f"Powered {'off' if off else 'on'}.")
 
 
 @cli.command()
 def record():
+    """
+    Start data recording on the CRS DAQ.
+    """
     pass
 
 
@@ -393,7 +457,8 @@ def shell_completions(show: bool, install: bool) -> None:
             completions_command = (
                 mkdir_command
                 + " && "
-                + main_command + f" > {completion_path!s}"
+                + main_command
+                + f" > {completion_path!s}"
                 + " && "
                 + f"echo 'source {completion_path!s}' >> ~/.bashrc"
             )
@@ -404,13 +469,16 @@ def shell_completions(show: bool, install: bool) -> None:
             completions_command = (
                 mkdir_command
                 + " && "
-                + main_command + f" > {completion_path!s}"
+                + main_command
+                + f" > {completion_path!s}"
                 + " && "
                 + f"echo 'source {completion_path!s}' >> ~/.zshrc"
             )
         case "fish":
             shell = "fish"
-            completion_path: Path = Path("~/.config/fish/completions/crs_daq.fish").expanduser()
+            completion_path: Path = Path(
+                "~/.config/fish/completions/crs_daq.fish"
+            ).expanduser()
             main_command = "_CRS_DAQ_COMPLETE=fish_source crs_daq"
             completions_command = main_command + f" > {completion_path!s}"
     if show:

@@ -2,7 +2,7 @@
 ### (1) change version to pacman version (discriminate from asic version)
 ### (2) substitute inversion table for hex(0x0201c+0x01000*ioc)
 ### (3) debug enable_pacman_uart bit declaration
-import sys
+import time
 
 import larpix.io
 
@@ -116,10 +116,10 @@ def enable_pacman_uart_from_io_channel(
     bits: list[str] = list("11111111111111111111111111111111")
 
     uart: None | list[int | None] = None
-    if type(io_channel) is int:
+    if isinstance(io_channel, int):
         uart = [convert_io_channel_to_uart(io_channel)]
 
-    if type(io_channel) is list:
+    if isinstance(io_channel, list):
         uart = [convert_io_channel_to_uart(io_ch) for io_ch in io_channel]
 
     if uart is None:
@@ -205,6 +205,147 @@ def power_readback(
             case _:
                 print("WARNING: PACMAN version ", pacman_version, " unknown")
                 return readback
-        print(f"Tile {i}  VDDA: {vdda} mV  IDDA: {idda} mA  VDDD: {vddd} mV  IDDD: {iddd} mA")
+        print(f"Tile {i:>2}  VDDA: {vdda:>4} mV  IDDA: {idda:>4} mA  VDDD: {vddd:>4} mV  IDDD: {iddd:>4} mA")
         readback[i] = [vdda, idda, vddd, iddd]
     return readback
+
+
+def apply_pacman_v1rev5_patch(
+    controller: larpix.Controller, tiles: list[int], io_group: int, verbose: bool
+) -> None:
+    """
+    Apply register patch for PACMAN v1rev5.
+
+    The PACMAN v1rev5 board has a specific set of registers that also need adjustments.
+
+    Parameters
+    ----------
+    controller : larpix.Controller
+        The LArPix controller used for register getting and setting.
+    tiles : list[int]
+        Tile numbers to augment.
+    io_group : int
+        The IO group number to augment.
+    verbose : bool
+        Prints additional processing info.
+    """
+    vddd_dac: list[int] = RUN.config["iog_VDDD_DAC"][io_group]
+    vdda_dac: list[int] = RUN.config["iog_VDDA_DAC"][io_group]
+    vddd_reg: int = 0x24020
+    vdda_reg: int = 0x24010
+    for pacman_tile in tiles:
+        if verbose:
+            print("powering pacman tile:", pacman_tile, "to", vddd_dac, vdda_dac)
+        # set voltage dacs to 0V
+        controller.io.set_reg(vddd_reg + (pacman_tile - 1), 0, io_group=io_group)
+        controller.io.set_reg(vdda_reg + (pacman_tile - 1), 0, io_group=io_group)
+        time.sleep(0.2)
+
+        # set voltage dacs VDDD first
+        controller.io.set_reg(
+            vddd_reg + (pacman_tile - 1),
+            vddd_dac[pacman_tile - 1],
+            io_group=io_group,
+        )
+        controller.io.set_reg(
+            vdda_reg + (pacman_tile - 1),
+            vdda_dac[pacman_tile - 1],
+            io_group=io_group,
+        )
+
+
+def configure_io_group(
+    controller: larpix.Controller, io_group: int, verbose: bool, **kwargs
+) -> None:
+    """
+    Configure the given IO group.
+
+    Parameters
+    ----------
+    controller : larpix.Controller
+        The LArPix controller used for register getting and setting.
+    io_group : int
+        The IO group number to augment.
+    verbose : bool
+        Prints additional processing info.
+    """
+    # read pacman information and metadata from RUNENV
+    pacman_version: str = RUN.config["iog_pacman_version_"][io_group]
+    tiles: list[int] = RUN.config["io_group_pacman_tile_"][io_group]
+
+    if verbose:
+        print("disabling tile power and clock")
+    # disable tile power, LARPIX clock
+    controller.io.set_reg(0x00000010, 0, io_group=io_group)
+    controller.io.set_reg(0x00000014, 0, io_group=io_group)
+
+    if verbose:
+        print("setting up mclk")
+    # set up mclk in pacman
+    controller.io.set_reg(0x101C, 0x4, io_group=io_group)
+    time.sleep(0.1)
+
+    for io_chan in utility.tile_to_io_channel(tiles):
+        uart: int | None = convert_io_channel_to_uart(io_chan)
+        if uart is not None:
+            controller.io.set_uart_clock_ratio(uart, 1)
+            time.sleep(0.01)
+
+    if verbose:
+        print("enabling power")
+    # enable pacman power
+    controller.io.set_reg(0x00000014, 1, io_group=io_group)
+
+    if pacman_version == "v1rev5":
+        apply_pacman_v1rev5_patch(controller, tiles, io_group, verbose)
+
+    if verbose:
+        print("reset larpix for n cycles", kwargs["reset_cycles"])
+    #   - set reset cycles
+
+    controller.io.set_reg(0x1014, kwargs["reset_cycles"], io_group=io_group)
+    #   - toggle reset bit
+
+    clk_ctrl: int = controller.io.get_reg(0x1010, io_group=io_group)
+    controller.io.set_reg(0x1010, clk_ctrl | 4, io_group=io_group)
+    controller.io.set_reg(0x1010, clk_ctrl, io_group=io_group)
+
+    # enable tile power
+    for pacman_tile in tiles:
+        tile_enable_val: int = controller.io.get_reg(
+            0x00000010, io_group=io_group
+        ) + pow(2, pacman_tile - 1)
+        controller.io.set_reg(0x00000010, tile_enable_val, io_group)
+        time.sleep(0.1)
+        if verbose:
+            print(f"enabling tilereg 0x10: {tile_enable_val:b}")
+
+    if (asic_version := kwargs["io_group_asic_version_"][io_group]) == "2b":
+        if verbose:
+            print(f"inverting pacman uarts on {io_group=}")
+        invert_pacman_uart(controller.io, io_group, asic_version, tiles)
+
+    if verbose:
+        _ = power_readback(
+            controller.io,
+            io_group,
+            pacman_version,
+            tiles,
+        )
+    #   - toggle reset bit
+    controller.io.set_reg(0x1014, kwargs["reset_cycles"], io_group=io_group)
+    clk_ctrl = controller.io.get_reg(0x1010, io_group=io_group)
+    controller.io.set_reg(0x1010, clk_ctrl | 4, io_group=io_group)
+    controller.io.set_reg(0x1010, clk_ctrl, io_group=io_group)
+    # disable trigger forwarding
+    controller.io.set_reg(0x2014, 0xFFFFFFFF, io_group=io_group)
+    time.sleep(0.01)
+    # Set sync mask
+    controller.io.set_reg(0x18, 0x3FF, io_group=io_group)
+
+    disable_all_pacman_uart(controller.io, io_group)
+
+    set_packet_delay(controller.io, io_group)
+
+    utility.update_json(kwargs["asic_config_paths_file_"], io_group, None)
+    utility.update_json(kwargs["network_config_paths_file_"], io_group, None)
