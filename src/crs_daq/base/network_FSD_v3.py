@@ -6,9 +6,11 @@ from typing import Any
 import larpix
 import numpy as np
 
-from crs_daq.base import asic, pacman, uart, utility
+from crs_daq.base import asic, config_loader, pacman, uart, utility
 from crs_daq.utils import datetime_now
 
+ASIC_VERSION: int = 3
+V3_10X16_ROOT_IDS: list[int] = [151, 111, 61, 21]
 i_tx_diff = 7
 tx_slices = 15
 r_term = 7
@@ -803,3 +805,203 @@ def network_v3(
         controller.io.reset_larpix(length=24, io_group=io_group)
 
     return controller
+
+
+def network_new_controller_by_io_group(
+    io_group: int,
+    controller_config: str,
+    tiles: set[int] | None = None,
+    use_keys: list[larpix.Key] | None = None,
+    **kwargs
+) -> tuple[list[list[larpix.Key]], larpix.Controller]:
+    """
+    Create a new LArPix Controller for the given IO group and initialize its chip network.
+
+    Parameters
+    ----------
+    io_group : int
+        The IO group number that is being initialized.
+    controller_config : str
+        The controller configuration path to use for the initialization.
+    tiles : set[int] | None
+        A list of tile numbers to configure. If None, configure all tiles for the IO group. **Only
+        used by v3 chips.**
+    use_keys : list[larpix.Key] | None
+        Specific chip keys to use as part of the initialization. Chip keys that belong to the IO
+        group and are _not_ in this list are skipped.
+
+    Returns
+    -------
+    tuple[list[list[larpix.Key]], larpix.Controller]
+        A list of the networked LArPix chip keys, groupe by IO group and IO channel number, and
+        the initialized LArPix Controller for this network.
+    """
+    controller: larpix.Controller
+    match kwargs["io_group_asic_version_"][io_group]:
+#        case 2 | "lightpix-1":
+#            controller = network.network_v2a(controller_config)
+#        case "2b" | "2d":
+#            controller = network_FSD.network_v2b(controller_config)
+        case 3:
+            controller = network_v3(controller_config, tiles=tiles)
+        case _:
+            raise RuntimeError(
+                "RUN_CONFIG.json has an unsupported IO group ASIC version: "
+                f"{kwargs['io_group_asic_version_'][io_group]}. Supported "
+                "versions are: 3."
+            )
+
+    network_keys = utility.get_chips_by_io_group_io_channel(
+        controller_config, use_keys=use_keys
+    )
+    return network_keys, controller
+
+
+def network_by_io_group(
+    io_group: int,
+    controller_config: str,
+    config_path: Path | None,
+    update_default: bool,
+    verbose: bool,
+    **kwargs,
+) -> tuple[Path, list[list[larpix.Key]]]:
+    """
+    Initialize the LArPix chip network by IO group.
+
+    Parameters
+    ----------
+    io_group : int
+        The IO group number to initialize.
+    controller_config : str
+        The LArPix controller configuration to use for this IO group.
+    config_path : Path | None
+        A path to write the configuration to.
+    update_default : bool
+        Flag whether to update the default configuration or not.
+    verbose : bool
+
+    Returns
+    -------
+    tuple[Path, list[list[larpix.Key]]
+        A path for the configuration that was used and a list of LArPix chip Keys grouped by
+        IO group and IO channel.
+    """
+    if verbose:
+        print(f"Configuring {io_group=}")
+
+    _ = utility.update_json(kwargs["network_config_paths_file_"], io_group, controller_config)
+
+    network_keys, controller = network_new_controller_by_io_group(io_group, controller_config, **kwargs)
+
+    update_now: bool = False
+    config = utility.get_from_json(kwargs["default_asic_config_paths_file_"], io_group)
+    if update_default or config is None:
+        config_path = config_loader.write_config_to_file(controller, config_path)
+        update_now = True
+
+    default_config: Path
+    if update_now:
+        _ = utility.update_json(
+            kwargs["default_asic_config_paths_file_"], io_group, config_path
+        )
+        default_config = Path(config_path)
+    else:
+        default_config = Path(
+            utility.get_from_json(kwargs["default_asic_config_paths_file_"], io_group)
+        )
+    _ = utility.update_json(kwargs["asic_config_paths_file_"], io_group, default_config)
+    return default_config, network_keys
+
+
+def network_larpix_tile(
+    tile: int, io_group: int, controller: larpix.Controller, verbose: bool, **kwargs
+) -> None:
+    """
+    Network the LArPix tile using the given controller.
+
+    Parameters
+    ----------
+    tile : int
+        The tile ID number to use.
+    io_group : int
+        The IO group number of the tile.
+    controller : larpix.Controller
+        The LArPix controller that controls the tile.
+    verbose : bool
+        Flag to print steps.
+    """
+    root_keys: list[larpix.Key] = []
+    io_channels: list[int] = utility.tile_to_io_channel([tile])
+    for io_channel in io_channels:
+        channel_id: int = V3_10X16_ROOT_IDS[(io_channel - 1) % 4]
+        if channel_id in kwargs["iog_exclude"][io_group][str(tile)]:
+            continue
+        network_ext_node(
+            controller, io_group, io_channel, channel_id
+        )
+        candidate_root: larpix.Key | None = setup_root(
+            controller,
+            controller.io,
+            io_group,
+            io_channel,
+            channel_id,
+            verbose,
+            ASIC_VERSION,
+            kwargs["v_cm_lvds_tx"],
+            kwargs["tx_diff"],
+            kwargs["tx_slice"],
+            kwargs["r_term"],
+            kwargs["i_rx"],
+        )
+        if candidate_root is not None:
+            root_keys.append(candidate_root)
+
+    if verbose:
+        print(f"\n\nTile {tile} ROOT KEYS: ", root_keys)
+
+    iog_tile_to_root_keys: dict[tuple[int, int], list[larpix.Key]] = (
+        utility.partition_chip_keys_by_io_group_tile(root_keys)
+    )
+
+    for (iog, _), tile_root_keys in iog_tile_to_root_keys.items():
+        initial_network(
+            controller,
+            controller.io,
+            iog,
+            tile_root_keys,
+            verbose,
+            ASIC_VERSION,
+            kwargs["v_cm_lvds_tx"],
+            kwargs["tx_diff"],
+            kwargs["tx_slice"],
+            kwargs["r_term"],
+            kwargs["i_rx"],
+            exclude=kwargs["iog_exclude"][io_group],
+            exclude_links=kwargs["iog_exclude_links"][io_group],
+        )
+
+    unconfigured: list[tuple[larpix.Key, int]] = iterate_waitlist(
+        controller,
+        controller.io,
+        io_group,
+        utility.tile_to_io_channel([tile]),
+        verbose,
+        ASIC_VERSION,
+        kwargs["v_cm_lvds_tx"],
+        kwargs["tx_diff"],
+        kwargs["tx_slice"],
+        kwargs["r_term"],
+        kwargs["i_rx"],
+        exclude=kwargs["iog_exclude"][io_group],
+        exclude_links=kwargs["iog_exclude_links"][io_group],
+    )
+
+    network_file: str = write_network_to_file(
+        controller,
+        f"iog_{io_group}-tile_{tile}",
+        {io_group: [tile]},
+        unconfigured,
+        asic_version=ASIC_VERSION,
+    )
+
+#    plot_hydra_network_10x16.main(network_file, io_group=io_group)

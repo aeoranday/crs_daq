@@ -18,9 +18,10 @@ import larpix.io
 from rich import print  # pylint: disable=redefined-builtin
 from rich.logging import RichHandler
 
-from crs_daq.base import config_loader, enforce_parallel, pacman, utility
+from crs_daq.base import config_loader, enforce_parallel, network_FSD_v3, pacman, utility
 from crs_daq.runenv import runenv
 
+SUPPORTED_ASIC_VERSION: int = 3
 LOG_FORMAT: str = "%(message)s"
 logging.basicConfig(
     level="NOTSET",
@@ -227,15 +228,15 @@ def network(
     default=Path("configs/io/pacman.json"),
     help="Config specifying PACMANs.",
 )
-@click.option("--pid-logged", is_flag=True, default=False)
-@click.option("--no-unmask-last", is_flag=True, default=False)
 @click.option(
     "--asic-version",
     type=click.Choice(["lightpix-1", 2, "2b", "2d", 3]),
     default=3,
     help="ASIC version to use.",
 )
-def configure(**kwargs) -> None:
+@click.option("--pid-logged", is_flag=True, default=False)
+@click.option("--no-unmask-last", is_flag=True, default=False)
+def configure_larpix(**kwargs) -> None:
     """
     Configure a LArPix Controller with the given configurations.
     """
@@ -351,7 +352,7 @@ def power(verbose: bool, off: bool, pacman_config: Path, asic_version: int, rese
 
         pacman.configure_io_group(controller, io_group, verbose, **runenv.config)
 
-    log.info(f"Powered {'off' if off else 'on'}.")
+    log.info("Powered %s.", 'off' if off else 'on')
 
 
 @cli.command()
