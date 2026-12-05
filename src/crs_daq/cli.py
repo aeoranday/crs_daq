@@ -17,9 +17,12 @@ import larpix
 import larpix.io
 from rich import print  # pylint: disable=redefined-builtin
 from rich.logging import RichHandler
+from rich.traceback import install
 
 from crs_daq.base import config_loader, enforce_parallel, network_FSD_v3, pacman, utility
 from crs_daq.runenv import runenv
+
+install(show_locals=True, suppress=[click])
 
 SUPPORTED_ASIC_VERSION: int = 3
 LOG_FORMAT: str = "%(message)s"
